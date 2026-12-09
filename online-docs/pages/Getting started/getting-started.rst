@@ -11,7 +11,7 @@ To start using COMPAS, `git clone` the code, install dependencies and build COMP
 Install dependencies
 --------------------
 
-COMPAS requires a ``C++`` compiler, and the ``gsl``, ``boost``, and ``hdf5`` libraries.  ``Python`` is required for the COMPAS post-processing tools.
+COMPAS requires a ``C++`` compiler, and the ``gsl``, ``boost``, and ``hdf5`` libraries.  ``Python`` is required for the COMPAS post-processing tools. Use of the circumbinary disk module requires installing `spindler-c <https://github.com/ruggero-valli/spindler-c>`_.
 
 
 .. tabs::
@@ -171,6 +171,14 @@ You can use pip to install the `compas_python_utils`
 ::
 
     pip install .
+
+You can also install the packaged PyPI distribution when a supported platform
+wheel is available::
+
+    pip install compas-popsynth
+
+This installs the Python utilities together with the bundled native COMPAS
+executable and the commonly used Python analysis dependencies.
 
 
 Use `-e .[dev]` to install in development mode (i.e. editable mode) and include the development dependencies.

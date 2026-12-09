@@ -97,7 +97,8 @@ double GiantBranch::CalculateCoreMass_Luminosity_B_Static(const double p_Mass) {
 /*
  * Calculate the Core mass - Luminosity relation parameter D
  *
- * Hurley et al. 2000, eqs 31 - 38
+ * Hurley et al. 2000, eqs 31 - 38, adjusted to vary smoothly with mass
+ * and prevent AGB stars from having excessively high core masses at the base of the AGB (immediate supernovae)
  *
  *
  * double CalculateCoreMass_Luminosity_D_Static(const double p_Mass, const double p_LogMetallicityXi, DBL_VECTOR &p_MassCutoffs)
@@ -117,7 +118,9 @@ double GiantBranch::CalculateCoreMass_Luminosity_D_Static(const double p_Mass, c
     if (utils::Compare(p_Mass, massCutoffs(MHeF)) > 0) {
         if (utils::Compare(p_Mass, 2.5) >= 0) {
             double D2 = (0.5 * D0) - (0.06 * p_Mass);
-            logD      = std::max(std::max(-1.0, D1), D2);
+            D1        = D1 > -2.0 ? D1 + 2.0 : 0.0;
+            D2        = D2 > -2.0 ? D2 + 2.0 : 0.0;
+            logD      = PPOW(PPOW(D1,(100.0/p_Mass)) + PPOW(D2,(100.0/p_Mass)) + 1.0, p_Mass/100.0) - 2.0;
         }
         else {  // Linear interpolation between end points
             double gradient  = (D0 - D1) / (massCutoffs(MHeF) - 2.5);
@@ -1471,31 +1474,31 @@ double GiantBranch::CalculateRemnantNSMassMullerMandel(const double p_COCoreMass
         while (iterations++ < MULLERMANDEL_REMNANT_MASS_MAX_ITERATIONS            &&
                (utils::Compare(remnantMass, MULLERMANDEL_MINNS) < 0                ||
                 utils::Compare(remnantMass, OPTIONS->MaximumNeutronStarMass()) > 0 ||
-                utils::Compare(remnantMass, p_HeCoreMass) > 0)) {
+                utils::Compare(remnantMass, p_COCoreMass) > 0)) {
             remnantMass = MULLERMANDEL_MU1 + RAND->RandomGaussian(MULLERMANDEL_SIGMA1);
         }
         if (iterations >= MULLERMANDEL_REMNANT_MASS_MAX_ITERATIONS) // failure to find a solution implies a narrow range; just pick a midpoint in this case
-            remnantMass = (std::min(OPTIONS->MaximumNeutronStarMass(), p_HeCoreMass) + MULLERMANDEL_MINNS) / 2.0;
+            remnantMass = (std::min(OPTIONS->MaximumNeutronStarMass(), p_COCoreMass) + MULLERMANDEL_MINNS) / 2.0;
     }
     else if (utils::Compare(p_COCoreMass, MULLERMANDEL_M2) < 0) {
         while (iterations++ < MULLERMANDEL_REMNANT_MASS_MAX_ITERATIONS            &&
                (utils::Compare(remnantMass, MULLERMANDEL_MINNS) < 0                ||
                 utils::Compare(remnantMass, OPTIONS->MaximumNeutronStarMass()) > 0 ||
-                utils::Compare(remnantMass, p_HeCoreMass) > 0)) {
+                utils::Compare(remnantMass, p_COCoreMass) > 0)) {
             remnantMass = MULLERMANDEL_MU2A + MULLERMANDEL_MU2B / (MULLERMANDEL_M2 - MULLERMANDEL_M1) * (p_COCoreMass - MULLERMANDEL_M1) + RAND->RandomGaussian(MULLERMANDEL_SIGMA2);
         }
         if (iterations >= MULLERMANDEL_REMNANT_MASS_MAX_ITERATIONS) // failure to find a solution implies a narrow range; just pick a midpoint in this case
-            remnantMass = (std::min(OPTIONS->MaximumNeutronStarMass(), p_HeCoreMass) + MULLERMANDEL_MINNS) / 2.0;
+            remnantMass = (std::min(OPTIONS->MaximumNeutronStarMass(), p_COCoreMass) + MULLERMANDEL_MINNS) / 2.0;
     }
     else {
         while (iterations++ < MULLERMANDEL_REMNANT_MASS_MAX_ITERATIONS            &&
                (utils::Compare(remnantMass, MULLERMANDEL_MINNS) < 0                ||
                 utils::Compare(remnantMass, OPTIONS->MaximumNeutronStarMass()) > 0 ||
-                utils::Compare(remnantMass, p_HeCoreMass) > 0)) {
+                utils::Compare(remnantMass, p_COCoreMass) > 0)) {
             remnantMass = MULLERMANDEL_MU3A + MULLERMANDEL_MU3B / (MULLERMANDEL_M3 - MULLERMANDEL_M2) * (p_COCoreMass - MULLERMANDEL_M2) + RAND->RandomGaussian(MULLERMANDEL_SIGMA3);
         }
         if (iterations >= MULLERMANDEL_REMNANT_MASS_MAX_ITERATIONS) // failure to find a solution implies a narrow range; just pick a midpoint in this case
-            remnantMass = (std::min(OPTIONS->MaximumNeutronStarMass(), p_HeCoreMass) + MULLERMANDEL_MINNS) / 2.0;
+            remnantMass = (std::min(OPTIONS->MaximumNeutronStarMass(), p_COCoreMass) + MULLERMANDEL_MINNS) / 2.0;
     }
     return remnantMass;
 }
@@ -2244,7 +2247,7 @@ STELLAR_TYPE GiantBranch::ResolveSupernova() {
         double snMass = CalculateInitialSupernovaMass();                                            // calculate SN initial mass
         
         SetSNHydrogenContent();                                                                     // set H-rich or H-poor  JR: why don't we do this when we initialise the star at change of stellar type?
-
+        
         if (                             OPTIONS->UsePulsationalPairInstability()              &&
             utils::Compare(m_HeCoreMass, OPTIONS->PulsationalPairInstabilityLowerLimit()) >= 0 &&
             utils::Compare(m_HeCoreMass, OPTIONS->PulsationalPairInstabilityUpperLimit()) <= 0) {   // Pulsational Pair Instability Supernova
