@@ -1002,18 +1002,20 @@ double BaseStar::CalculatePerturbationR(const double p_Mu, const double p_Mass, 
 /*
  * Determine if magnetic braking should be applied
  *
- * bool ShouldApplyMagneticBraking(const bool p_InMassTransfer)
+ * Magnetic braking is applied during mass transfer too: it is driven by the star's magnetised wind,
+ * which is not affected by mass being lost (or gained) through Roche lobe overflow
  *
- * @param   [IN]    p_InMassTransfer                Is star in a mass transfer episode (true/false)
+ *
+ * bool ShouldApplyMagneticBraking()
+ *
  * @return                                          Bool saying whether magnetic braking should be applied
  */
-bool BaseStar::ShouldApplyMagneticBraking(const bool p_InMassTransfer) const {
+bool BaseStar::ShouldApplyMagneticBraking() const {
 
     bool shouldApply = false;
 
     if ((OPTIONS->MagneticBrakingPrescription() != MAGNETIC_BRAKING_PRESCRIPTION::NONE)     // MB prescription is selected
-     && IsOneOf(MAIN_SEQUENCE)                                                              // star must be on the MS
-     && !p_InMassTransfer) {                                                                // no MB during mass transfer
+     && IsOneOf(MAIN_SEQUENCE)) {                                                           // star must be on the MS
 
         // mass range validity depends on prescription:
         // GARRAFFO applicable to fully convective stars
@@ -2661,6 +2663,7 @@ double BaseStar::CalculateMassLossValues(double p_Dt, const bool p_UpdateMDot) {
 /*
  * Resolve mass loss
  *
+ * - applies magnetic braking if applicable (independent of whether mass loss is enabled)
  * - calculates mass loss rate
  * - calculates (and limits) mass loss
  * - resets mass loss rate (m_Mdot) to match (possibly limited) mass loss
@@ -2675,17 +2678,27 @@ double BaseStar::CalculateMassLossValues(double p_Dt, const bool p_UpdateMDot) {
  */
 void BaseStar::ResolveMassLoss(double p_Dt) {
 
+    // determine whether magnetic braking applies before any mass changes are applied,
+    // so the same decision is used for the wind angular momentum loss and the magnetic braking below
+    bool applyMagneticBraking = ShouldApplyMagneticBraking();
+
+    // apply magnetic braking if applicable, note that we do not calculate mass loss rates for low-mass
+    // stars, so the mass loss below can be zero (or disabled), but magnetic braking is important to consider
+    // even if mass loss rate is very small
+    if (applyMagneticBraking) {
+        double angularMomentumChange = CalculateMagneticBrakingAngularMomentumLoss(m_Mass, m_Radius, m_Luminosity, CalculateMomentOfInertiaAU(), m_AngularMomentum, p_Dt);
+        SetAngularMomentum(m_AngularMomentum + angularMomentumChange);
+    }
+
     if (OPTIONS->MassLossPrescription() != MASS_LOSS_PRESCRIPTION::ZERO) {                          // mass loss enabled?
                                                                                                     // yes
         double mass = CalculateMassLossValues(p_Dt, true);                                          // calculate new values assuming mass loss applied
 
-        double angularMomentumChange = 0.0;
+        // when magnetic braking is applied, angular momentum loss is calculated above instead
+        double angularMomentumChange = applyMagneticBraking
+                                       ? 0.0
+                                       : (2.0 / 3.0) * (mass - m_Mass) * m_Radius * RSOL_TO_AU * m_Radius * RSOL_TO_AU * Omega();
 
-        if (ShouldApplyMagneticBraking(false))
-            angularMomentumChange = CalculateMagneticBrakingAngularMomentumLoss(m_Mass, m_Radius, Omega(), m_AngularMomentum, p_Dt);
-        else 
-            angularMomentumChange = (2.0 / 3.0) * (mass - m_Mass) * m_Radius * RSOL_TO_AU * m_Radius * RSOL_TO_AU * Omega();
-                
         // JR: this is here to keep attributes in sync BSE vs SSE
         // Supernovae are caught in UpdateAttributesAndAgeOneTimestep()
         // Don't resolve envelope loss here (JR: we're not going to switch anyway... need to revisit this)
@@ -3594,16 +3607,30 @@ DBL_DBL_DBL_DBL BaseStar::CalculateImKnmTidal(const double p_Omega, const double
 /*
  * Calculate angular momentum lost via magnetic braking
  *
- * double CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass, const double p_Radius, const double p_Omega, const double p_AngularMomentum, const double p_Dt)
+ * The calculation depends only on the values passed as arguments (and the program options),
+ * not on the state of the star, and it does not modify the star
  *
- * @param   [IN]    p_Mass                      Stellar mass in Mun
+ * double CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass,
+ *                                                    const double p_Radius,
+ *                                                    const double p_Luminosity,
+ *                                                    const double p_MomentOfInertia,
+ *                                                    const double p_AngularMomentum,
+ *                                                    const double p_Dt)
+ *
+ * @param   [IN]    p_Mass                      Stellar mass in Msun
  * @param   [IN]    p_Radius                    Stellar radius in Rsun
- * @param   [IN]    p_Omega                     Angular frequency in rad yr^-1
+ * @param   [IN]    p_Luminosity                Stellar luminosity in Lsun
+ * @param   [IN]    p_MomentOfInertia           Moment of inertia of the star in Msun AU^2
  * @param   [IN]    p_AngularMomentum           Angular momentum of the star in Msun AU^2 yr^-1
  * @param   [IN]    p_Dt                        Timestep in Myr
- * @return                                      Angular momentum lost from the star due to magnetic braking in Msun AU^2 yr^-1
+ * @return                                      Change in angular momentum of the star due to magnetic braking in Msun AU^2 yr^-1 (<= 0)
  */
-double BaseStar::CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass, const double p_Radius, const double p_Omega, const double p_AngularMomentum, const double p_Dt) const {
+double BaseStar::CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass,
+                                                             const double p_Radius,
+                                                             const double p_Luminosity,
+                                                             const double p_MomentOfInertia,
+                                                             const double p_AngularMomentum,
+                                                             const double p_Dt) const {
 
     double angularMomentumChange = 0.0;
 
@@ -3619,7 +3646,7 @@ double BaseStar::CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass
         case MAGNETIC_BRAKING_PRESCRIPTION::RAPPAPORT: {
 
             // convert to CGS units
-            double I_CGS               = CalculateMomentOfInertiaAU() * MSOL_TO_G * AU_TO_CM * AU_TO_CM;
+            double I_CGS               = p_MomentOfInertia * MSOL_TO_G * AU_TO_CM * AU_TO_CM;
             double mass_CGS            = p_Mass * MSOL_TO_G;
             double timestep_CGS        = p_Dt * SECONDS_IN_MYR;
             double angularMomentum_CGS = p_AngularMomentum * MSOL_TO_G * AU_TO_CM * AU_TO_CM / SECONDS_IN_YEAR;
@@ -3648,9 +3675,8 @@ double BaseStar::CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass
             controlled_stepper_type controlled_stepper;
             state_type x(1);
             x[0] = p_AngularMomentum;
-            double I = CalculateMomentOfInertiaAU();
             auto ode = [&](const state_type &x, state_type &dxdt, const double) {
-                double Omega = x[0] / I;                                                                    // angular frequency
+                double Omega = x[0] / p_MomentOfInertia;                                                    // angular frequency in rad yr^-1
                 double Ro    = (_2_PI / Omega) / tConv;                                                     // Rossby number
                 double n     = A_MB_GARRAFFO / Ro + B_MB_GARRAFFO * Ro + 1.0;                               // magnetic complexity number, Eq. (5) from Garraffo+2018
                 double Q_J   = 4.05 * exp(-1.4 * n);                                                        // scaling factor, Eq. (4) 
@@ -3672,11 +3698,12 @@ double BaseStar::CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass
             
             // convert to CGS units
             double timestep_CGS = p_Dt * SECONDS_IN_MYR;
-            double I_CGS        = CalculateMomentOfInertiaAU() * MSOL_TO_G * AU_TO_CM * AU_TO_CM;
+            double I_CGS        = p_MomentOfInertia * MSOL_TO_G * AU_TO_CM * AU_TO_CM;
             double radius_CGS   = p_Radius * RSOL_TO_CM;
             double mass_CGS     = p_Mass * MSOL_TO_G;
             // we use mass loss rate scaling from Reimers+1975 (originally calibrated for giants, used here for low-mass MS stars)
-            double mdot_CGS = std::abs(MDOT_SOLAR) * p_Radius * m_Luminosity / p_Mass * MSOL_TO_G / SECONDS_IN_YEAR; 
+            // note that this is the wind mass loss rate only, it should not include mass lost through Roche lobe overflow
+            double mdot_CGS     = std::abs(MDOT_SOLAR) * p_Radius * p_Luminosity / p_Mass * MSOL_TO_G / SECONDS_IN_YEAR;
             double vesc_2       = 2.0 * G_CGS * mass_CGS / radius_CGS;
 
             controlled_stepper_type controlled_stepper;

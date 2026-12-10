@@ -177,9 +177,10 @@ public:
 
     double          CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass,
                                                                 const double p_Radius,
-                                                                const double p_Omega,
+                                                                const double p_Luminosity,
+                                                                const double p_MomentOfInertia,
                                                                 const double p_AngularMomentum,
-                                                                const double p_Dt)                                  { return m_Star->CalculateMagneticBrakingAngularMomentumLoss(p_Mass, p_Radius, p_Omega, p_AngularMomentum, p_Dt); }
+                                                                const double p_Dt) const                            { return m_Star->CalculateMagneticBrakingAngularMomentumLoss(p_Mass, p_Radius, p_Luminosity, p_MomentOfInertia, p_AngularMomentum, p_Dt); }
 
     DBL_DBL         CalculateMassAcceptanceRate(const double p_DonorMassRate, 
                                                 const double p_AccretorMassRate,
@@ -256,7 +257,7 @@ public:
     void            SetSNCurrentEvent(const SN_EVENT p_SNEvent)                                                     { m_Star->SetSNCurrentEvent(p_SNEvent); }
     void            SetSNPastEvent(const SN_EVENT p_SNEvent)                                                        { m_Star->SetSNPastEvent(p_SNEvent); }
 
-    bool            ShouldApplyMagneticBraking(const bool p_InMassTransfer) const                                   { return m_Star->ShouldApplyMagneticBraking(p_InMassTransfer); }
+    bool            ShouldApplyMagneticBraking() const                                                              { return m_Star->ShouldApplyMagneticBraking(); }
 
     double     	    SN_KickMagnitude()       									                                    { return m_Star->SN_KickMagnitude() ; }
     double     	    SN_RocketKickMagnitude()       									                                { return m_Star->SN_RocketKickMagnitude(); }

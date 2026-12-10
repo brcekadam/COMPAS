@@ -208,7 +208,12 @@ public:
     // member functions - alphabetically
             void            ApplyMassTransferRejuvenationFactor()                                               { m_Age *= CalculateMassTransferRejuvenationFactor(); }             // Apply age rejuvenation factor
     
-            double          CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass, const double p_Radius, const double p_Omega, const double p_AngularMomentum, const double p_Dt) const;
+            double          CalculateMagneticBrakingAngularMomentumLoss(const double p_Mass,
+                                                                        const double p_Radius,
+                                                                        const double p_Luminosity,
+                                                                        const double p_MomentOfInertia,
+                                                                        const double p_AngularMomentum,
+                                                                        const double p_Dt) const;
 
             double          CalculateBindingEnergy(const double p_CoreMass, const double p_EnvMass, const double p_Radius, const double p_Lambda) const;
 
@@ -342,7 +347,7 @@ public:
        
             void            SetStellarTypePrev(const STELLAR_TYPE p_StellarTypePrev)                            { m_StellarTypePrev = p_StellarTypePrev; }
     
-            bool            ShouldApplyMagneticBraking(const bool p_InMassTransfer) const;
+            bool            ShouldApplyMagneticBraking() const;
 
     virtual bool            ShouldEnvelopeBeExpelledByPulsations() const                                        { return false; }                                                   // Default is that there is no envelope expulsion by pulsations
 

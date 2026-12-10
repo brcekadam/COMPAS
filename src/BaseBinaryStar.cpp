@@ -2950,8 +2950,15 @@ void BaseBinaryStar::CalculateEnergyAndAngularMomentum() {
  * Calculate total energy and angular momentum of binary after mass changes
  *
  *
+ * Magnetic braking (if applicable) is applied to each star before its mass changes are resolved.
+ * Whether magnetic braking applies is decided once for each star, before any mass changes are applied,
+ * so the same decision is used for the wind angular momentum loss and the magnetic braking.
+ * Magnetic braking replaces the angular momentum loss due to winds, but not that due to mass transfer.
+ *
+ *
  * void ResolveMassChanges(const double p_Dt)
  *
+ * @param   [IN]    p_Dt                        Timestep in Myr (used for magnetic braking)
  */
 void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
 
@@ -2959,6 +2966,24 @@ void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
     STELLAR_TYPE stellarType2 = m_Star2->StellarTypePrev();                                             // star 2 stellar type before updating attributes
     
     double extraAngularMomentumChangeOrbit = 0.0;
+
+    // determine whether magnetic braking applies before any mass changes are applied
+    bool applyMagneticBraking1 = m_Star1->ShouldApplyMagneticBraking();
+    bool applyMagneticBraking2 = m_Star2->ShouldApplyMagneticBraking();
+
+    // apply magnetic braking if applicable, note that we let the tides handle the orbital changes,
+    // also note that we do not calculate mass loss rates for low-mass stars, so massChange calculated below can be zero,
+    // but magnetic braking is important to consider even if mass loss rate is very small
+    // magnetic braking is applied before any mass changes so that it acts on the spin at the start of the timestep,
+    // rather than on the spin of an accretor that was spun up but not yet acted upon by tides
+    if (applyMagneticBraking1) {
+        double angularMomentumChangeStar = m_Star1->CalculateMagneticBrakingAngularMomentumLoss(m_Star1->Mass(), m_Star1->Radius(), m_Star1->Luminosity(), m_Star1->CalculateMomentOfInertiaAU(), m_Star1->AngularMomentum(), p_Dt);
+        m_Star1->SetAngularMomentum(m_Star1->AngularMomentum() + angularMomentumChangeStar);
+    }
+    if (applyMagneticBraking2) {
+        double angularMomentumChangeStar = m_Star2->CalculateMagneticBrakingAngularMomentumLoss(m_Star2->Mass(), m_Star2->Radius(), m_Star2->Luminosity(), m_Star2->CalculateMomentOfInertiaAU(), m_Star2->AngularMomentum(), p_Dt);
+        m_Star2->SetAngularMomentum(m_Star2->AngularMomentum() + angularMomentumChangeStar);
+    }
 
     // star1
     // determine if the star's mass has already been updated
@@ -2970,12 +2995,10 @@ void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
         if (utils::Compare(massChange, 0.0) != 0) {                                                     // winds/mass transfer changes mass?
             // yes - calculate new angular momentum
             if(utils::Compare(massChange, 0.0) < 0) {
-                double angularMomentumChangeStar = 0.0;
-                // when magnetic braking is applied, AM change is not calculated here
-                if (!m_Star1->ShouldApplyMagneticBraking(m_Star1->MassTransferDiff() != 0.0)) {
-                    angularMomentumChangeStar = (2.0 / 3.0) * massChange * m_Star1->Radius() * RSOL_TO_AU * m_Star1->Radius() * RSOL_TO_AU * m_Star1->Omega();
-                    extraAngularMomentumChangeOrbit -= angularMomentumChangeStar;
-                }
+                // when magnetic braking is applied, AM change due to winds is not calculated here, only AM change due to mass transfer
+                double massChangeForAngularMomentum = applyMagneticBraking1 ? std::min(m_Star1->MassTransferDiff(), 0.0) : massChange;
+                double angularMomentumChangeStar = (2.0 / 3.0) * massChangeForAngularMomentum * m_Star1->Radius() * RSOL_TO_AU * m_Star1->Radius() * RSOL_TO_AU * m_Star1->Omega();
+                extraAngularMomentumChangeOrbit -= angularMomentumChangeStar;
                 // update mass of star according to mass loss and mass transfer, then update age accordingly
                 (void)m_Star1->UpdateAttributes(massChange, 0.0);                                       // update mass for star
                 m_Star1->UpdateInitialMass();                                                           // update effective initial mass of star (MS, HG & HeMS)
@@ -2999,12 +3022,10 @@ void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
         if (utils::Compare(massChange, 0.0) != 0) {                                                     // winds/mass transfer changes mass?
             // yes - calculate new angular momentum; assume accretor is adding angular momentum from a circular orbit at the stellar radius
             if(utils::Compare(massChange, 0.0) < 0) {
-                double angularMomentumChangeStar = 0.0;
-                // when magnetic braking is applied, AM change is not calculated here
-                if (!m_Star2->ShouldApplyMagneticBraking(m_Star2->MassTransferDiff() != 0.0)) {
-                    angularMomentumChangeStar = (2.0 / 3.0) * massChange * m_Star2->Radius() * RSOL_TO_AU * m_Star2->Radius() * RSOL_TO_AU * m_Star2->Omega();
-                    extraAngularMomentumChangeOrbit -= angularMomentumChangeStar;
-                }
+                // when magnetic braking is applied, AM change due to winds is not calculated here, only AM change due to mass transfer
+                double massChangeForAngularMomentum = applyMagneticBraking2 ? std::min(m_Star2->MassTransferDiff(), 0.0) : massChange;
+                double angularMomentumChangeStar = (2.0 / 3.0) * massChangeForAngularMomentum * m_Star2->Radius() * RSOL_TO_AU * m_Star2->Radius() * RSOL_TO_AU * m_Star2->Omega();
+                extraAngularMomentumChangeOrbit -= angularMomentumChangeStar;
                 // update mass of star according to mass loss and mass transfer, then update age accordingly
                 (void)m_Star2->UpdateAttributes(massChange, 0.0);                                       // update mass for star
                 m_Star2->UpdateInitialMass();                                                           // update effective initial mass of star (MS, HG & HeMS)
@@ -3017,18 +3038,6 @@ void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
             if(utils::Compare(massChange, 0.0) > 0)                                                     // check if star has super-Keplerian angular momentum after mass gain and adjust orbit
                 extraAngularMomentumChangeOrbit += ResolveAccretionAngularMomentumGain(m_Star2, m_Star1, massChange);
         }
-    }
-
-    // apply magnetic braking if applicable, note that we let the tides handle the orbital changes,
-    // also note that we do not calculate mass loss rates for low-mass stars, so massChange calculated above can be zero,
-    // but magnetic braking is important to consider even if mass loss rate is very small
-    if (m_Star1->ShouldApplyMagneticBraking(m_Star1->MassTransferDiff() != 0.0)) {
-        double angularMomentumChangeStar = m_Star1->CalculateMagneticBrakingAngularMomentumLoss(m_Star1->Mass(), m_Star1->Radius(), m_Star1->Omega(), m_Star1->AngularMomentum(), p_Dt);
-        m_Star1->SetAngularMomentum(m_Star1->AngularMomentum() + angularMomentumChangeStar);
-    }
-    if (m_Star2->ShouldApplyMagneticBraking(m_Star2->MassTransferDiff() != 0.0)) {
-        double angularMomentumChangeStar = m_Star2->CalculateMagneticBrakingAngularMomentumLoss(m_Star2->Mass(), m_Star2->Radius(), m_Star2->Omega(), m_Star2->AngularMomentum(), p_Dt);
-        m_Star2->SetAngularMomentum(m_Star2->AngularMomentum() + angularMomentumChangeStar);
     }
 
     // update binary separation, but only if semimajor axis not already infinite and binary does not contain a massless remnant
@@ -3607,7 +3616,8 @@ void BaseBinaryStar::EmitGravitationalWave(const double p_Dt) {
  * Choose a timestep based on the parameters of the binary.
  *
  * Returns a timestep based on the minimal timesteps of the component stars, 
- * adjusted if relevant by the orbital evolution due to GW radiation
+ * adjusted if relevant by the orbital evolution due to GW radiation,
+ * tides, and the spin-down of the stars due to magnetic braking
  * 
  *
  * double ChooseTimestep(const double p_Multiplier)
@@ -3672,6 +3682,21 @@ double BaseBinaryStar::ChooseTimestep(const double p_Factor) {
             double Dt_OmegaTidal          = std::min(Dt_Omega1Tidal, Dt_Omega2Tidal);
             
             dt = std::min(dt, std::min(Dt_SemiMajorAxisTidal, std::min(Dt_EccentricityTidal, Dt_OmegaTidal)));
+        }
+
+        if (OPTIONS->MagneticBrakingPrescription() != MAGNETIC_BRAKING_PRESCRIPTION::NONE) { // magnetic braking enabled?
+                                                                                            // yes - need to adjust dt
+            // Magnetic braking spins the star down over the full timestep, whereas tides or accretion could continuously replenish the spin.
+            // Ensure that the star does not spin down significantly (by more than 1 percent by default) in a single timestep,
+            // otherwise the angular momentum loss is not calculated correctly.
+            for (BinaryConstituentStar *star : {m_Star1, m_Star2}) {
+                if (star->ShouldApplyMagneticBraking()) {
+                    // use a very short trial timestep to determine the instantaneous spin-down rate
+                    double trialChange = std::abs(star->CalculateMagneticBrakingAngularMomentumLoss(star->Mass(), star->Radius(), star->Luminosity(), star->CalculateMomentOfInertiaAU(), star->AngularMomentum(), NUCLEAR_MINIMUM_TIMESTEP));
+                    if (trialChange > 0.0)                                                  // don't use utils::Compare() here
+                        dt = std::min(dt, MB_MAXIMUM_SPIN_CHANGE_FRAC * NUCLEAR_MINIMUM_TIMESTEP * star->AngularMomentum() / trialChange);
+                }
+            }
         }
     }
 

@@ -325,10 +325,11 @@ constexpr double TIDES_MINIMUM_FRACTIONAL_EXTENT        = 1.0E-4;               
 constexpr double TIDES_MAXIMUM_ORBITAL_CHANGE_FRAC      = 0.01;                                                     // Maximum allowed change in orbital and spin properties due to KAPIL2026 tides in a single timestep - 1% expressed as a fraction
 constexpr double TIDES_MINIMUM_FRACTIONAL_NUCLEAR_TIME  = 0.001;                                                    // Minimum allowed timestep from tidal processes, as a fraction of the nuclear minimum time scale
 
+constexpr double MB_MAXIMUM_SPIN_CHANGE_FRAC            = 0.01;                                                     // Maximum allowed change in stellar spin due to magnetic braking in a single timestep (binaries only) - 1% expressed as a fraction
 constexpr double GAMMA_MB_RAPPAPORT                     = 4.0;                                                      // Exponent in the Rappaport+1983 magnetic braking prescription, calibrated by Gossage+2023
 constexpr double A_MB_GARRAFFO                          = 0.03;                                                     // Coefficient used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
 constexpr double B_MB_GARRAFFO                          = 0.5;                                                      // Coefficient used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
-constexpr double C_MB_GARRAFFO                          = 3.0E41;                                                   // Coefficient (in cm g^2) used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
+constexpr double C_MB_GARRAFFO                          = 3.0E41;                                                   // Coefficient (in g cm^2) used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
 constexpr double K2_CARB                                = 0.07;                                                     // Coefficient used in Van & Ivanova 2019 magnetic braking prescription
 constexpr double A_CARB                                 = 10.0;                                                     // Coefficient defined in Gossage+2023 for the CARB magnetic braking prescription
 constexpr double P_CARB                                 = 1.3;                                                      // Exponent defined in Gossage+2023 for the CARB magnetic braking prescription
