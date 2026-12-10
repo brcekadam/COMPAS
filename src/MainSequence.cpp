@@ -712,7 +712,9 @@ double MainSequence::CalculateConvectiveCoreRadius() const {
 /*
  * Calculate the mass of the convective core
  *
- * Based on Shikauchi, Hirai, Mandel (2024), core mass shrinks to 60% of initial value over the course of the MS
+ * If BRCEK core mass prescription is used, returns the main sequence core mass (valid for stars with MZAMS >= BRCEK_LOWER_MASS_LIMIT)
+ *
+ * Otherwise, based on Shikauchi, Hirai, Mandel (2024), core mass shrinks to 60% of initial value over the course of the MS
  *
  *
  * double CalculateConvectiveCoreMass() const
@@ -720,6 +722,10 @@ double MainSequence::CalculateConvectiveCoreRadius() const {
  * @return                                      Mass of convective core in Msol
  */
 double MainSequence::CalculateConvectiveCoreMass() const {
+    // If BRCEK core mass prescription is used, the convective core mass is already tracked throughout the MS
+    if ((OPTIONS->MainSequenceCoreMassPrescription() == CORE_MASS_PRESCRIPTION::BRCEK) && (utils::Compare(m_MZAMS, BRCEK_LOWER_MASS_LIMIT) >= 0))
+        return m_MainSequenceCoreMass;
+    
     double finalConvectiveCoreMass   = TAMSCoreMass();                                          // core mass at TAMS
     double initialConvectiveCoreMass = finalConvectiveCoreMass / 0.6;
     return (initialConvectiveCoreMass - m_Tau * (initialConvectiveCoreMass - finalConvectiveCoreMass));
