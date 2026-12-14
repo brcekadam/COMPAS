@@ -1,6 +1,7 @@
 #include "MainSequence.h"
 #include "MS_gt_07.h"
 #include "HG.h"
+#include "HeMS.h"
 
 
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -687,16 +688,27 @@ double MainSequence::CalculateConvectiveCoreRadius() const {
     double convectiveCoreRadiusZAMS = m_Mass * (0.06 + 0.05 * exp(-m_Mass / 61.57));
     
     // We need TAMSCoreRadius, which is just the core radius at the start of the HG phase.
-    // Since we are on the main sequence here, we can clone this object as an HG object
-    // and, as long as it is initialised (to correctly set Tau to 0.0 on the HG phase),
-    // we can query the cloned object for its core mass.
-    //
-    // The clone should not evolve, and so should not log anything, but to be sure the
-    // clone does not participate in logging, we set its persistence to EPHEMERAL.
+    double TAMSCoreRadius;
+    if ((OPTIONS->MainSequenceCoreMassPrescription() == CORE_MASS_PRESCRIPTION::BRCEK) && (utils::Compare(m_MZAMS, BRCEK_LOWER_MASS_LIMIT) >= 0)) {
+        // If BRCEK core mass prescription is used, the convective core mass is already tracked throughout the MS, so
+        // we can calculate the radius of a helium core of this mass directly, which avoids an expensive clone to HG
+        //
+        // We only use the HeMS radius here because MS cores are not degenerate. The WD radius applies to degenerate cores,
+        // which only form after the MS (in low-mass stars).
+        TAMSCoreRadius = HeMS::CalculateRadiusAtZAMS_Static(std::min(m_Mass, m_MainSequenceCoreMass));
+    }
+    else {
+        // Since we are on the main sequence here, we can clone this object as an HG object
+        // and, as long as it is initialised (to correctly set Tau to 0.0 on the HG phase),
+        // we can query the cloned object for its core radius.
+        //
+        // The clone should not evolve, and so should not log anything, but to be sure the
+        // clone does not participate in logging, we set its persistence to EPHEMERAL.
 
-    HG *clone = HG::Clone(static_cast<HG&>(const_cast<MainSequence&>(*this)), OBJECT_PERSISTENCE::EPHEMERAL);
-    double TAMSCoreRadius = clone->CalculateRemnantRadius();                                    // get core radius from clone
-    delete clone; clone = nullptr;                                                              // return the memory allocated for the clone
+        HG *clone = HG::Clone(static_cast<HG&>(const_cast<MainSequence&>(*this)), OBJECT_PERSISTENCE::EPHEMERAL);
+        TAMSCoreRadius = clone->CalculateRemnantRadius();                                       // get core radius from clone
+        delete clone; clone = nullptr;                                                          // return the memory allocated for the clone
+    }
 
     return (convectiveCoreRadiusZAMS - m_Tau * (convectiveCoreRadiusZAMS - TAMSCoreRadius));
 }
