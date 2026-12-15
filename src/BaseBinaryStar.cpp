@@ -2967,6 +2967,18 @@ void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
     
     double extraAngularMomentumChangeOrbit = 0.0;
 
+    // KAPIL2026 tides: during mass transfer in a circular orbit, note which stars are synchronised at the start of the timestep;
+    // they are kept synchronised after the mass changes (see below)
+    bool kapil2026MassTransfer = OPTIONS->TidesPrescription() == TIDES_PRESCRIPTION::KAPIL2026 &&
+                                 (utils::Compare(m_Star1->MassTransferDiff(), 0.0) != 0 || utils::Compare(m_Star2->MassTransferDiff(), 0.0) != 0) &&
+                                 utils::Compare(m_Eccentricity, TIDES_MINIMUM_ECCENTRICITY) < 0 &&
+                                 std::isfinite(m_SemiMajorAxis) && !HasOneOf({STELLAR_TYPE::MASSLESS_REMNANT});
+    auto isTidallyLocked = [&](BinaryConstituentStar* p_Star) {
+        return kapil2026MassTransfer && std::abs((p_Star->Omega() / OrbitalAngularVelocity()) - 1.0) <= TIDES_MAXIMUM_ORBITAL_CHANGE_FRAC;
+    };
+    bool tidallyLocked1 = isTidallyLocked(m_Star1);
+    bool tidallyLocked2 = isTidallyLocked(m_Star2);
+
     // determine whether magnetic braking applies before any mass changes are applied
     bool applyMagneticBraking1 = m_Star1->ShouldApplyMagneticBraking();
     bool applyMagneticBraking2 = m_Star2->ShouldApplyMagneticBraking();
@@ -3053,6 +3065,26 @@ void BaseBinaryStar::ResolveMassChanges(const double p_Dt) {
         }
         else {
             m_SemiMajorAxis = m_SemiMajorAxis * (1.0 + fractionalChangeAngularMomentum) * (1.0 + fractionalChangeAngularMomentum); // angular momentum is proportional to the square root of the semimajor axis
+        }
+
+        // KAPIL2026 tides: keep a star that was synchronised at the start of the timestep synchronised, as PERFECT tides do.
+        // Tidal (re)locking is much faster than mass transfer, so the angular momentum such a star gains (accretion) or loses
+        // (mass loss) is exchanged with the orbit at once, conserving total angular momentum.
+        // Otherwise the orbit receives the accretor's excess spin only over later timesteps, after the donor was resized to fit
+        // its Roche lobe: the orbit then widens, the donor detaches, and the mass transfer proceeds in bursts.
+        // A star that is not synchronised keeps its own angular momentum (it enters with zero moment of inertia).
+        if (tidallyLocked1 || tidallyLocked2) {
+            double momentOfInertia1 = tidallyLocked1 ? m_Star1->CalculateMomentOfInertiaAU() : 0.0;
+            double momentOfInertia2 = tidallyLocked2 ? m_Star2->CalculateMomentOfInertiaAU() : 0.0;
+            double angularMomentum  = CalculateOrbitalAngularMomentum(m_Star1->Mass(), m_Star2->Mass(), m_SemiMajorAxis, m_Eccentricity) +
+                                      (tidallyLocked1 ? m_Star1->AngularMomentum() : 0.0) +
+                                      (tidallyLocked2 ? m_Star2->AngularMomentum() : 0.0);
+            double omega            = OmegaAfterSynchronisation(m_Star1->Mass(), m_Star2->Mass(), momentOfInertia1, momentOfInertia2, angularMomentum, OrbitalAngularVelocity());
+            if (omega >= 0.0) {                                                                         // root found? (don't use utils::Compare() here)
+                if (tidallyLocked1) m_Star1->SetOmega(omega);                                           // synchronise star 1
+                if (tidallyLocked2) m_Star2->SetOmega(omega);                                           // synchronise star 2
+                m_SemiMajorAxis = std::cbrt(G_AU_Msol_yr * (m_Star1->Mass() + m_Star2->Mass()) / omega / omega); // re-calculate semi-major axis
+            }
         }
     }
     
@@ -3230,8 +3262,18 @@ void BaseBinaryStar::ProcessTides(const double p_Dt) {
                     return std::isnan(change) ? 0.0 : std::max(-maxChange, std::min(change, maxChange));
                 };
 
-                m_Star1->SetOmega(m_Star1->Omega() + limitChange(DOmega1Dt_tidal, omega));                                                                                    // evolve star 1 spin
-                m_Star2->SetOmega(m_Star2->Omega() + limitChange(DOmega2Dt_tidal, omega));                                                                                    // evolve star 2 spin
+                // don't step a spin across synchronisation: on a long timestep the spin would overshoot it and flip from one side
+                // to the other every timestep.  In a circular orbit the tidal torque vanishes there, so a synchronised spin also stays
+                // synchronised (any torque there is rounding error, which a long timestep would turn into a large change)
+                bool circular   = utils::Compare(m_Eccentricity, TIDES_MINIMUM_ECCENTRICITY) < 0;
+                auto evolveSpin = [&](const double p_OmegaSpin, const double p_DOmegaDt) {
+                    double omegaSpinNew = p_OmegaSpin + limitChange(p_DOmegaDt, omega);
+                    double across       = (p_OmegaSpin - omega) * (omegaSpinNew - omega);                                                                                    // negative if the step crosses synchronisation
+                    return across < 0.0 || (circular && across == 0.0) ? omega : omegaSpinNew;                                                                                // don't use utils::Compare() here
+                };
+
+                m_Star1->SetOmega(evolveSpin(m_Star1->Omega(), DOmega1Dt_tidal));                                                                                             // evolve star 1 spin
+                m_Star2->SetOmega(evolveSpin(m_Star2->Omega(), DOmega2Dt_tidal));                                                                                             // evolve star 2 spin
                 m_Eccentricity = m_Eccentricity + limitChange(DEccentricity1Dt_tidal + DEccentricity2Dt_tidal, m_Eccentricity);                                               // evolve eccentricity
 
                 // evolve separation, but only if semi-major axis not already infinite and binary does not contain a massless remnant
@@ -3664,15 +3706,8 @@ double BaseBinaryStar::ChooseTimestep(const double p_Factor) {
             // Ensure that the change in orbital and spin properties due to tides in a single timestep is constrained (to 1 percent by default)
             // Limit the spin evolution of each star based on the orbital frequency rather than its spin frequency, since tides should not cause major problems until synchronization. 
             // A star that is already synchronised stays synchronised whatever the timestep, and can't change the orbit much, so it doesn't need to limit the timestep.
-            // In an eccentric orbit, tides can instead hold the star at the (faster) pseudo-synchronous spin, so we treat that as synchronised too.
-            double e2                     = m_Eccentricity * m_Eccentricity;
-            double e4                     = e2 * e2;
-            double e6                     = e4 * e2;
-            double omegaPseudoSync        = omega * (1.0 + (15.0 / 2.0) * e2 + (45.0 / 8.0) * e4 + (5.0 / 16.0) * e6) / ((1.0 + 3.0 * e2 + (3.0 / 8.0) * e4) * std::pow(1.0 - e2, 1.5)); // Hut 1981, Eq. (42)
-
             auto isSynchronised = [&](const double p_Omega) {
-                return std::abs((p_Omega / omega) - 1.0)           <= TIDES_MAXIMUM_ORBITAL_CHANGE_FRAC ||
-                       std::abs((p_Omega / omegaPseudoSync) - 1.0) <= TIDES_MAXIMUM_ORBITAL_CHANGE_FRAC;
+                return std::abs((p_Omega / omega) - 1.0) <= TIDES_MAXIMUM_ORBITAL_CHANGE_FRAC;
             };
 
             bool synchronised1            = isSynchronised(m_Star1->Omega());
