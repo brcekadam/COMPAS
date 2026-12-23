@@ -1017,18 +1017,19 @@ bool BaseStar::ShouldApplyMagneticBraking() const {
     if ((OPTIONS->MagneticBrakingPrescription() != MAGNETIC_BRAKING_PRESCRIPTION::NONE)     // MB prescription is selected
      && IsOneOf(MAIN_SEQUENCE)) {                                                           // star must be on the MS
 
-        // mass range validity depends on prescription:
-        // GARRAFFO applicable to fully convective stars
-        // RAPPAPORT and CARB do not work for fully convective stars, MB not applied below 0.35 Msol
+        // the low mass limit for MB is MAGNETIC_BRAKING_MASS_MIN, isolated stars tend to become fully convective
+        // around 0.35 Msol, but mass-transferring ones at lower masses: a donor that began relaxing above the limit keeps
+        // its radiative core down to MAGNETIC_BRAKING_MASS_MIN_DONOR, as mass loss outpaces the core's thermal readjustment
+        double massMin = m_RadiativeCoreKept ? MAGNETIC_BRAKING_MASS_MIN_DONOR : MAGNETIC_BRAKING_MASS_MIN;
         switch (OPTIONS->MagneticBrakingPrescription()) {
             case MAGNETIC_BRAKING_PRESCRIPTION::GARRAFFO:
-                shouldApply = (utils::Compare(m_Mass, 0.08) >= 0) && (utils::Compare(m_Mass, 1.2) <= 0);
+                shouldApply = (utils::Compare(m_Mass, massMin) >= 0) && (utils::Compare(m_Mass, MAGNETIC_BRAKING_MASS_MAX) <= 0);
                 break;
             case MAGNETIC_BRAKING_PRESCRIPTION::RAPPAPORT:
-                shouldApply = (utils::Compare(m_Mass, 0.35) >= 0) && (utils::Compare(m_Mass, 1.2) <= 0);
+                shouldApply = (utils::Compare(m_Mass, massMin) >= 0) && (utils::Compare(m_Mass, MAGNETIC_BRAKING_MASS_MAX) <= 0);
                 break;
             case MAGNETIC_BRAKING_PRESCRIPTION::CARB:
-                shouldApply = (utils::Compare(m_Mass, 0.35) >= 0) && (utils::Compare(m_Mass, 1.2) <= 0);
+                shouldApply = (utils::Compare(m_Mass, massMin) >= 0) && (utils::Compare(m_Mass, MAGNETIC_BRAKING_MASS_MAX) <= 0);
                 break;
             default: break;
         }

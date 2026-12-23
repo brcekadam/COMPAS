@@ -327,13 +327,34 @@ constexpr double TIDES_MINIMUM_ECCENTRICITY             = 1.0E-3;               
 constexpr double TIDES_MINIMUM_FRACTIONAL_NUCLEAR_TIME  = 0.001;                                                    // Minimum allowed timestep from tidal processes, as a fraction of the nuclear minimum time scale
 
 constexpr double MB_MAXIMUM_SPIN_CHANGE_FRAC            = 0.01;                                                     // Maximum allowed change in stellar spin due to magnetic braking in a single timestep (binaries only) - 1% expressed as a fraction
-constexpr double GAMMA_MB_RAPPAPORT                     = 4.0;                                                      // Exponent in the Rappaport+1983 magnetic braking prescription, calibrated by Gossage+2023
+constexpr double GAMMA_MB_RAPPAPORT                     = 3.0;                                                      // Exponent in the Rappaport+1983 magnetic braking prescription, as Hurley+2002 (eq 50)
 constexpr double A_MB_GARRAFFO                          = 0.03;                                                     // Coefficient used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
 constexpr double B_MB_GARRAFFO                          = 0.5;                                                      // Coefficient used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
 constexpr double C_MB_GARRAFFO                          = 3.0E41;                                                   // Coefficient (in g cm^2) used in the Garraffo+2018 magnetic braking prescription, calibrated by Gossage+2023
+constexpr double MAGNETIC_BRAKING_MASS_MAX              = 1.2;                                                      // Upper mass limit (Msol) of magnetic braking
+constexpr double MAGNETIC_BRAKING_MASS_MIN              = 0.35;                                                     // Lower mass limit (Msol) of magnetic braking, non-interacting stars below it are fully convective
+constexpr double MAGNETIC_BRAKING_MASS_MIN_DONOR        = 0.2;                                                      // MB lower mass limit (Msol) of a donor that began relaxing at or above MAGNETIC_BRAKING_MASS_MIN
 constexpr double K2_CARB                                = 0.07;                                                     // Coefficient used in Van & Ivanova 2019 magnetic braking prescription
 constexpr double A_CARB                                 = 10.0;                                                     // Coefficient defined in Gossage+2023 for the CARB magnetic braking prescription
 constexpr double P_CARB                                 = 1.3;                                                      // Exponent defined in Gossage+2023 for the CARB magnetic braking prescription
+
+// Constants used when --donor-radius-relaxation is enabled, fits to isolated contraction tracks,
+// equilibrium radius (ZAMS; brown dwarfs at 10 Gyr), ln(R_eq / Rsol) = r0 + r1 ln M + r2 (ln M)^2: { r0, r1, r2 }
+const DBL_VECTOR RELAXATION_RADIUS_EQUILIBRIUM_STAR        = { -0.19363, 0.85520, 0.01301 };                        // Baraffe+2015, 0.08-0.7 Msol stars at ZAMS
+const DBL_VECTOR RELAXATION_RADIUS_EQUILIBRIUM_BROWN_DWARF = { -3.03367, -0.20745, -0.01076 };                      // Phillips+2020 0.005-0.065 Msol brown dwarfs at 10 Gyr
+const DBL_VECTOR RELAXATION_BLEND_BROWN_DWARF              = { 0.065, 0.085 };                                      // Mass range (Msol, linear in ln M) over which R_eq and the timescale go from the brown-dwarf to the star fit
+const DBL_VECTOR RELAXATION_RADIUS_BLEND_ZAMS              = { 0.5, 0.7 };                                          // Mass range (Msol, linear in ln M) over which R_eq goes from the star fit to COMPAS's ZAMS radius (the timescale stays on the star fit)
+// Entropy excess dS = S - S_eq = ln(R / R_eq) relaxes as d(dS)/dt = -dS^p / tau, tau = tau0 (M / m0)^-a: { tau0 (Myr), m0 (Msol), a, p }
+// (the thermal term -c R (L - L_nuc) / (G M^2), eq. 2 of Stehle, Ritter & Kolb 1996 per unit time, here a power law fitted to isolated tracks)
+const DBL_VECTOR RELAXATION_TIMESCALE_STAR                 = { 96.138, 0.1, 0.8651, 1.0810 };
+const DBL_VECTOR RELAXATION_TIMESCALE_BROWN_DWARF          = { 73.331, 0.05, -1.1536, 2.3724 };
+constexpr double RELAXATION_BROWN_DWARF_MASS               = 0.08;                                                  // Hydrogen-burning limit (Msol): the MS expansion factor of R_eq is taken at max(M, this)
+constexpr double RELAXATION_MAXIMUM_MASS                   = 1.0;                                                   // MS donors up to this mass (Msol) relax and take zeta_ad of Ge+2024 (2.06 at 1 Msol)
+constexpr double RELAXATION_ZETA_MARGIN                    = 0.05;                                                  // Relaxation starts only if zeta_RL < zeta_ad - margin (numerical)
+// Used when --donor-radius-relaxation is enabled: adiabatic mass-radius exponent of MS stars up to RELAXATION_MAXIMUM_MASS,
+// of Ge+2024's isentropic-envelope models (ZAMS, Z = 0.02, conservative transfer)
+const DBL_VECTOR ZETA_ADIABATIC_LOW_MASS_MS_MASS = { 0.10, 0.13, 0.16, 0.20, 0.22, 0.25, 0.28, 0.32, 0.36, 0.40, 0.45, 0.50, 0.56, 0.63, 0.71, 0.80, 0.89, 1.00 };            // Msol
+const DBL_VECTOR ZETA_ADIABATIC_LOW_MASS_MS      = { -0.279, -0.292, -0.295, -0.298, -0.301, -0.306, -0.309, -0.309, -0.312, -0.295, -0.242, -0.159, -0.005, 0.236, 0.490, 0.757, 1.141, 2.061 };
 
 constexpr double FARMER_PPISN_UPP_LIM_LIN_REGIME        = 38.0;                                                     // Maximum CO core mass to result in the linear remnant mass regime of the FARMER PPISN prescription
 constexpr double FARMER_PPISN_UPP_LIM_QUAD_REGIME       = 60.0;                                                     // Maximum CO core mass to result in the quadratic remnant mass regime of the FARMER PPISN prescription

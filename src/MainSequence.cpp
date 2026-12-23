@@ -620,6 +620,96 @@ double MainSequence::CalculateRadiusOnPhase(const double p_Mass, const double p_
 
 
 /*
+ * Calculate the radius of a mass-losing MS donor out of thermal equilibrium from its entropy, used when --donor-radius-relaxation is enabled
+ *
+ * d ln R / dt = zeta_ad d ln M / dt + (d ln R / dt)_thermal: the adiabatic response to mass loss plus thermal relaxation (Stehle, Ritter
+ * & Kolb 1996, whose eq. 9 has this form per ln M, in R / R_eq). The donor entropy S = ln R - F(M), with
+ * F(M) = integral of zeta_ad d ln M (CalculateZetaAdiabaticLowMassMS()), is conserved by mass loss (adiabatic response) and changed only
+ * by thermal relaxation (EvolveOneTimestepPreamble()). For a fully convective n = 3/2 polytrope, R is proportional to K M^-1/3 and
+ * S = ln K + constant, the specific entropy up to units; here zeta_ad is that of Ge et al. 2024 rather than -1/3.
+ *
+ *
+ * double CalculateRadiusFromEntropy(const double p_Mass) const
+ *
+ * @param   [IN]    p_Mass                      Mass in Msol
+ * @return                                      Radius in Rsol
+ */
+double MainSequence::CalculateRadiusFromEntropy(const double p_Mass) const {
+    return std::exp(m_DonorEntropy + CalculateZetaAdiabaticLowMassMS(p_Mass, true));
+}
+
+
+/*
+ * Calculate the equilibrium radius R_eq of a low-mass MS star or brown dwarf, used when --donor-radius-relaxation is enabled
+ *
+ * R_eq is the radius a thermally relaxed object of this mass would have: the radius a mass-losing donor relaxes towards.
+ * R_eq comes from fits to stellar models:
+ *   - brown dwarfs: Phillips et al. 2020 at 10 Gyr (brown dwarfs contract forever; 10 Gyr stands for an old object),
+ *   - stars: Baraffe et al. 2015 at the ZAMS, the minimum radius of their contraction,
+ *   - above RELAXATION_RADIUS_BLEND_ZAMS: COMPAS's ZAMS radius, so that R_eq joins the radius of stars that do not relax.
+ * Neighbouring prescriptions are joined over the RELAXATION_BLEND_* mass windows, ln R linear in ln M, so R_eq is continuous
+ * in M. The result is multiplied by the MS expansion factor R(M, tau) / R_ZAMS(M) of Hurley et al. 2000: an old donor
+ * relaxes towards an evolved MS star, not a ZAMS star.
+ *
+ *
+ * double CalculateRadiusEquilibriumLowMass(const double p_Mass) const
+ *
+ * @param   [IN]    p_Mass                      Mass in Msol
+ * @return                                      Radius in Rsol
+ */
+double MainSequence::CalculateRadiusEquilibriumLowMass(const double p_Mass) const {
+    double lnMass = std::log(p_Mass);
+    double massMS = std::max(p_Mass, RELAXATION_BROWN_DWARF_MASS);                                                     // mass for COMPAS's MS radius formulae, not defined below the hydrogen-burning limit
+    double RZAMS  = CalculateRadiusAtZAMS(massMS);
+    auto   fit    = [lnMass](const DBL_VECTOR &r) { return r[0] + r[1] * lnMass + r[2] * lnMass * lnMass; };           // ln(R / Rsol), quadratic in ln M
+
+    // weights of the joins: 0 below the window, 1 above it, linear in ln M across it
+    const DBL_VECTOR &bB = RELAXATION_BLEND_BROWN_DWARF;
+    const DBL_VECTOR &bZ = RELAXATION_RADIUS_BLEND_ZAMS;
+    double wStar  = std::clamp(std::log(p_Mass / bB[0]) / std::log(bB[1] / bB[0]), 0.0, 1.0);                          // brown-dwarf fit -> star fit
+    double wZAMS  = std::clamp(std::log(p_Mass / bZ[0]) / std::log(bZ[1] / bZ[0]), 0.0, 1.0);                          // star fit -> COMPAS's ZAMS radius
+
+    double lnR    = (1.0 - wStar) * fit(RELAXATION_RADIUS_EQUILIBRIUM_BROWN_DWARF) + wStar * fit(RELAXATION_RADIUS_EQUILIBRIUM_STAR);
+    lnR           = (1.0 - wZAMS) * lnR + wZAMS * std::log(RZAMS);
+
+    // MS expansion of a star of the same mass and relative age (at least 1)
+    return std::exp(lnR) * std::max(1.0, CalculateRadiusOnPhase(massMS, m_Tau, RZAMS) / RZAMS);
+}
+
+
+/*
+ * Relax the entropy excess of a donor at constant mass, used when --donor-radius-relaxation is enabled
+ *
+ * The entropy excess dS = S - S_eq = ln(R / R_eq) decays as an isolated object of the same mass contracts, d(dS)/dt = -dS^p / tau:
+ * the thermal term (Stehle, Ritter & Kolb 1996, eqs. 2 and 9) as a power law fitted to isolated contraction tracks (RELAXATION_TIMESCALE_*,
+ * blended over RELAXATION_BLEND_BROWN_DWARF). With q = p - 1 > 0 the solution is dS(t)^-q = dS(0)^-q + q t / tau: dS approaches 0 and
+ * never crosses it. A donor below R_eq (dS < 0) expands likewise.
+ *
+ *
+ * double CalculateEntropyExcessRelaxed(const double p_Mass, const double p_EntropyExcess, const double p_Dt)
+ *
+ * @param   [IN]    p_Mass                      Mass in Msol
+ * @param   [IN]    p_EntropyExcess             Entropy excess dS = ln(R / R_eq) at the start of the interval
+ * @param   [IN]    p_Dt                        Time interval in Myr
+ * @return                                      Entropy excess at the end of the interval
+ */
+double MainSequence::CalculateEntropyExcessRelaxed(const double p_Mass, const double p_EntropyExcess, const double p_Dt) {
+    double dS = p_EntropyExcess;
+    if (dS != 0.0) {
+        const DBL_VECTOR &b  = RELAXATION_TIMESCALE_BROWN_DWARF;
+        const DBL_VECTOR &s  = RELAXATION_TIMESCALE_STAR;
+        const DBL_VECTOR &bB = RELAXATION_BLEND_BROWN_DWARF;
+        double w   = std::clamp(std::log(p_Mass / bB[0]) / std::log(bB[1] / bB[0]), 0.0, 1.0);                        // as in CalculateRadiusEquilibriumLowMass()
+        double tau = PPOW(b[0] * PPOW(p_Mass / b[1], -b[2]), 1.0 - w) * PPOW(s[0] * PPOW(p_Mass / s[1], -s[2]), w);   // Myr, blended in ln tau
+        double q   = (1.0 - w) * b[3] + w * s[3] - 1.0;                                                               // p - 1 > 0
+        dS = std::copysign(PPOW(PPOW(std::abs(dS), -q) + q * p_Dt / tau, -1.0 / q), dS);                              // approaches 0, never crosses it
+    }
+
+    return dS;
+}
+
+
+/*
  * Calculate radius on the transition from the Main Sequence to the HG when BRCEK core mass prescription is used
  *
  * Core mass prescription from Shikauchi et al. (2024) cannot be used beyond the MS hook (beyond Tau = 0.99), and this
@@ -1017,6 +1107,41 @@ void MainSequence::UpdateAgeAfterMassLoss() {
 
 
 /*
+ * Calculate the adiabatic mass-radius exponent of a low-mass MS star from its mass
+ *
+ * ZETA_ADIABATIC_LOW_MASS_MS (Ge et al. 2024, ZAMS, Z = 0.02), interpolated linearly in ln M, held constant outside the table. By mass,
+ * not radius: a bloated donor must not read as an evolved star (as it would in InterpolateGeEtAlQCrit()).
+ *
+ *
+ * double CalculateZetaAdiabaticLowMassMS(const double p_Mass, const bool p_Integral)
+ *
+ * @param   [IN]    p_Mass                      Mass (Msol)
+ * @param   [IN]    p_Integral                  If true, return F(M) = integral of zeta_ad d ln M (ln R - F(M), the donor entropy, is conserved by adiabatic mass loss)
+ * @return                                      zeta_ad, or F(M)
+ */
+double MainSequence::CalculateZetaAdiabaticLowMassMS(const double p_Mass, const bool p_Integral) {
+    const DBL_VECTOR &m = ZETA_ADIABATIC_LOW_MASS_MS_MASS;
+    const DBL_VECTOR &z = ZETA_ADIABATIC_LOW_MASS_MS;
+    size_t i    = std::upper_bound(m.begin(), m.end(), p_Mass) - m.begin();                                     // m[i - 1] <= M < m[i]
+    double zeta = 0.0;
+    if      (i == 0)        zeta = z[0];                                                                        // below the table
+    else if (i == m.size()) zeta = z.back();                                                                    // above the table
+    else                    zeta = z[i - 1] + std::log(p_Mass / m[i - 1]) / std::log(m[i] / m[i - 1]) * (z[i] - z[i - 1]);   // linear in ln M
+
+    double F = 0.0;                                                                                             // F(M), with F(m[0]) = 0
+    if (p_Integral) {
+        if (i == 0) F = z[0] * std::log(p_Mass / m[0]);                                                         // below the table, zeta constant
+        else {
+            for (size_t k = 1; k < i; k++) F += 0.5 * (z[k - 1] + z[k]) * std::log(m[k] / m[k - 1]);            // table intervals below M, exact for piecewise-linear zeta(ln M)
+            F += 0.5 * (z[i - 1] + zeta) * std::log(p_Mass / m[i - 1]);                                         // m[i - 1] to M
+        }
+    }
+
+    return p_Integral ? F : zeta;
+}
+
+
+/*
  * Calculate the Equilibrium zeta
  *
  *
@@ -1027,7 +1152,8 @@ void MainSequence::UpdateAgeAfterMassLoss() {
 double MainSequence::CalculateZetaEquilibrium() {
     double deltaMass           = -m_Mass / 1.0E5;
     double radiusAfterMassGain = CalculateRadiusOnMassChange(deltaMass);
-    double zetaEquilibrium     = (radiusAfterMassGain - m_Radius) / deltaMass * m_Mass / m_Radius;      // dlnR / dlnM
+    double radius              = RadiusRelaxationActive() ? CalculateRadiusFromEntropy(m_Mass) : m_Radius;     // relaxing donor: as CalculateRadiusOnMassChange()
+    double zetaEquilibrium     = (radiusAfterMassGain - radius) / deltaMass * m_Mass / radius;                 // dlnR / dlnM
 
     return zetaEquilibrium;
 }
@@ -1050,6 +1176,31 @@ double MainSequence::CalculateZetaEquilibrium() {
 void MainSequence::EvolveOneTimestepPreamble() {
     m_LZAMS0 = CalculateLuminosityAtZAMS(m_Mass0);
     m_RZAMS0 = CalculateRadiusAtZAMS(m_Mass0);
+
+    // --donor-radius-relaxation: relax the donor's entropy towards that of an isolated object of the same mass, at constant mass over the time
+    // since the last relaxation (mass changes call this function without a time advance)
+    if (RadiusRelaxationActive() && m_Time > m_RelaxationTime) {
+        double entropyEq = std::log(CalculateRadiusEquilibriumLowMass(m_Mass)) - CalculateZetaAdiabaticLowMassMS(m_Mass, true);
+        m_DonorEntropy   = entropyEq + CalculateEntropyExcessRelaxed(m_Mass, m_DonorEntropy - entropyEq, m_Time - m_RelaxationTime);
+        m_RelaxationTime = m_Time;
+    }
+}
+
+
+/*
+ * Start the radius relaxation of a donor at the onset of mass transfer, used when --donor-radius-relaxation is enabled
+ *
+ * The donor's entropy S = ln R - F(M) is set from its current radius, so the radius is continuous at the onset. A donor that begins relaxing
+ * at or above MAGNETIC_BRAKING_MASS_MIN keeps magnetic braking down to MAGNETIC_BRAKING_MASS_MIN_DONOR (BaseStar::ShouldApplyMagneticBraking()).
+ *
+ *
+ * void StartRadiusRelaxation()
+ */
+void MainSequence::StartRadiusRelaxation() {
+    m_DonorEntropy      = std::log(m_Radius) - CalculateZetaAdiabaticLowMassMS(m_Mass, true);
+    m_RelaxationTime    = m_Time;
+    m_RadiusRelaxation  = true;
+    m_RadiativeCoreKept = utils::Compare(m_Mass, MAGNETIC_BRAKING_MASS_MIN) >= 0;
 }
 
 

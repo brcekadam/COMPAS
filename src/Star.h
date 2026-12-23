@@ -258,6 +258,8 @@ public:
     void            SetSNPastEvent(const SN_EVENT p_SNEvent)                                                        { m_Star->SetSNPastEvent(p_SNEvent); }
 
     bool            ShouldApplyMagneticBraking() const                                                              { return m_Star->ShouldApplyMagneticBraking(); }
+    bool            RadiusRelaxationActive() const                                                                  { return m_Star->RadiusRelaxationActive(); }
+    void            StartRadiusRelaxation()                                                                         { m_Star->StartRadiusRelaxation(); }
 
     double     	    SN_KickMagnitude()       									                                    { return m_Star->SN_KickMagnitude() ; }
     double     	    SN_RocketKickMagnitude()       									                                { return m_Star->SN_RocketKickMagnitude(); }

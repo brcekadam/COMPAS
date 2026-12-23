@@ -478,6 +478,8 @@ void Options::OptionValues::Initialise() {
     m_MassTransferAccretionEfficiencyPrescription.type              = MT_ACCRETION_EFFICIENCY_PRESCRIPTION::THERMALLY_LIMITED;
     m_MassTransferAccretionEfficiencyPrescription.typeString        = MT_ACCRETION_EFFICIENCY_PRESCRIPTION_LABEL.at(m_MassTransferAccretionEfficiencyPrescription.type);
 
+    m_DonorRadiusRelaxation                                         = false;
+
     m_MassTransferFractionAccreted                                  = 0.5;
     m_MassTransferCParameter                                        = 10.0;
     m_EddingtonAccretionFactor                                      = 1;                                                    // >1 is super-eddington, 0 is no accretion
@@ -971,6 +973,11 @@ bool Options::AddOptions(OptionValues *p_Options, po::options_description *p_Opt
             ("Expel convective envelope if luminosity to mass ratio exceeds threshold given by m_LuminosityToMassThreshold  (default = " + std::string(p_Options->m_ExpelConvectiveEnvelopeAboveLuminosityThreshold ? "TRUE" : "FALSE") + ")").c_str()
         )
 
+        (
+            "donor-radius-relaxation",
+            po::value<bool>(&p_Options->m_DonorRadiusRelaxation)->default_value(p_Options->m_DonorRadiusRelaxation)->implicit_value(true),
+            ("Thermal relaxation of the radius of mass-losing MS donors <= 1 Msol, with the adiabatic zeta of Ge et al. 2024 for MS stars <= 1 Msol and magnetic braking down to 0.2 Msol for donors that began relaxing above 0.35 Msol (default = " + std::string(p_Options->m_DonorRadiusRelaxation ? "TRUE" : "FALSE") + ")").c_str()
+        )
         (
             "hmxr-binaries",
             po::value<bool>(&p_Options->m_HMXRBinaries)->default_value(p_Options->m_HMXRBinaries)->implicit_value(true),

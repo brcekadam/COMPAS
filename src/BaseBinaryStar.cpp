@@ -2473,6 +2473,15 @@ void BaseBinaryStar::CalculateMassTransfer(const double p_Dt) {
  
     std::tie(std::ignore, m_FractionAccreted) = m_Accretor->CalculateMassAcceptanceRate(donorMassLossRateThermal,
                                                                                         m_Accretor->CalculateThermalMassAcceptanceRate(accretorRLradius), donorIsHeRich);
+
+    // low mass donor's radius starts relaxing at the onset of stable mass transfer,
+    // only relevant when --donor-radius-relaxation is enabled
+    if (OPTIONS->DonorRadiusRelaxation() && !m_Donor->RadiusRelaxationActive() && m_Donor->IsOneOf(MAIN_SEQUENCE) &&
+        utils::Compare(m_Donor->Mass(), RELAXATION_MAXIMUM_MASS) <= 0 &&
+        CalculateZetaRocheLobe(jLoss, m_FractionAccreted) < m_Donor->CalculateZetaAdiabatic() - RELAXATION_ZETA_MARGIN) {
+        m_Donor->StartRadiusRelaxation();
+    }
+
     double massDiffDonor            = MassLossToFitInsideRocheLobe(this, m_Donor, m_Accretor, m_FractionAccreted, 0.0);         // use root solver to determine how much mass should be lost from the donor to allow it to fit within the Roche lobe, fixed beta
     double betaThermal              = m_FractionAccreted;                                                                       // may need these later if the mass transfer proceeds on a thermal timescale, so we store them to avoid recomputing
     double massDiffDonorThermal     = massDiffDonor;
@@ -2483,8 +2492,8 @@ void BaseBinaryStar::CalculateMassTransfer(const double p_Dt) {
         if (OPTIONS->MassTransferAccretionEfficiencyPrescription() == MT_ACCRETION_EFFICIENCY_PRESCRIPTION::THERMALLY_LIMITED || OPTIONS->MassTransferAccretionEfficiencyPrescription() == MT_ACCRETION_EFFICIENCY_PRESCRIPTION::HAMSTARS) {
             // technically, we do not know how much mass the accretor should gain until we do the calculation,
             // which impacts the RL size, so we will check whether a nuclear timescale MT was feasible later
-            massDiffDonor = MassLossToFitInsideRocheLobe(this, m_Donor, m_Accretor, -1.0, m_Dt);            // use root solver to determine how much mass should be lost from the donor to allow it to fit within the Roche lobe, estimating accretion efficiency based on a mass donation rate of massDiffDonor/m_Dt for self-consistency
-            std::tie(std::ignore, m_FractionAccreted) = m_Accretor->CalculateMassAcceptanceRate(massDiffDonor/m_Dt,
+            massDiffDonor = MassLossToFitInsideRocheLobe(this, m_Donor, m_Accretor, -1.0, p_Dt);            // use root solver to determine how much mass should be lost from the donor to allow it to fit within the Roche lobe, estimating accretion efficiency based on a mass donation rate of massDiffDonor/p_Dt for self-consistency (m_Dt is still the previous timestep here)
+            std::tie(std::ignore, m_FractionAccreted) = m_Accretor->CalculateMassAcceptanceRate(massDiffDonor/p_Dt,
                                                                                                 m_Accretor->CalculateThermalMassAcceptanceRate(accretorRLradius), donorIsHeRich);
         }
         
@@ -2492,7 +2501,7 @@ void BaseBinaryStar::CalculateMassTransfer(const double p_Dt) {
         double zetaEquilibrium = m_Donor->CalculateZetaEquilibrium();
         double zetaLobe        = CalculateZetaRocheLobe(jLoss, m_FractionAccreted);
         if (utils::Compare(zetaEquilibrium, zetaLobe) > 0  && massDiffDonor > 0.0) {                                            // yes, it's nuclear timescale mass transfer; no need for utils::Compare here
-            m_MassLossRateInRLOF    = massDiffDonor / m_Dt;
+            m_MassLossRateInRLOF    = massDiffDonor / p_Dt;
             m_MassTransferTimescale = MT_TIMESCALE::NUCLEAR;
             m_ZetaStar              = zetaEquilibrium;
             m_ZetaLobe              = zetaLobe;
@@ -2501,6 +2510,10 @@ void BaseBinaryStar::CalculateMassTransfer(const double p_Dt) {
     if (m_MassTransferTimescale != MT_TIMESCALE::NUCLEAR) {                                                                     // thermal timescale mass transfer (we will check for dynamically unstable / CE mass transfer later)
         m_FractionAccreted      = betaThermal;                                                                                  // m_FractionAccreted and massDiffDonor already computed for the thermal mass transfer case
         massDiffDonor           = massDiffDonorThermal;
+        // re-evaluate the accretor at the applied rate if --donor-radius-relaxation is enabled
+        if (m_Donor->RadiusRelaxationActive() && massDiffDonor > 0.0)
+            std::tie(std::ignore, m_FractionAccreted) = m_Accretor->CalculateMassAcceptanceRate(massDiffDonor / p_Dt,
+                                                                                                m_Accretor->CalculateThermalMassAcceptanceRate(accretorRLradius), donorIsHeRich);
         m_ZetaLobe              = CalculateZetaRocheLobe(jLoss, m_FractionAccreted);
         m_ZetaStar              = m_Donor->CalculateZetaAdiabatic();
         m_MassLossRateInRLOF    = donorMassLossRateThermal;
@@ -2533,7 +2546,14 @@ void BaseBinaryStar::CalculateMassTransfer(const double p_Dt) {
         isUnstable   = utils::Compare((m_Accretor->Mass() / m_Donor->Mass()), qCrit) < 0;
     }
     else {                                                                                                                      // determine stability based on zetas
-        isUnstable   = (utils::Compare(m_ZetaStar, m_ZetaLobe) < 0);
+        // --donor-radius-relaxation: a MS donor that is not relaxing has the Hurley zeta_eq > zeta_ad (Ge et al. 2024), apply the Ge criterion
+        // (unstable if zeta_ad < zeta_RL) on the nuclear timescale as well (for a relaxing donor zeta_eq = zeta_ad, so this changes nothing)
+        double zetaStar = m_ZetaStar;
+        if (OPTIONS->DonorRadiusRelaxation() && m_MassTransferTimescale == MT_TIMESCALE::NUCLEAR && m_Donor->IsOneOf(MAIN_SEQUENCE) &&
+            utils::Compare(m_Donor->Mass(), RELAXATION_MAXIMUM_MASS) <= 0) {
+            zetaStar = std::min(zetaStar, m_Donor->CalculateZetaAdiabatic());
+        }
+        isUnstable   = (utils::Compare(zetaStar, m_ZetaLobe) < 0);
     }
 
     // Evaluate separately for stable / unstable MT
@@ -2688,7 +2708,10 @@ double BaseBinaryStar::MassLossToFitInsideRocheLobe(BaseBinaryStar *p_Binary, Bi
         // shouldn't cause undue performance issues.
         try {
             error = ERROR::NONE;
-            root  = boost::math::tools::bracket_and_solve_root(func, guess, factor, isRising, utils::BracketTolerance, it); // find root
+            if (p_Donor->RadiusRelaxationActive())                                                      // relaxing donors can lose ~1e-9 of their mass per step, use relative tolerance
+                root = boost::math::tools::bracket_and_solve_root(func, guess, factor, isRising, boost::math::tools::eps_tolerance<double>(40), it);
+            else
+                root = boost::math::tools::bracket_and_solve_root(func, guess, factor, isRising, utils::BracketTolerance, it); // find root
             // root finder returned without raising an exception
             if (error != ERROR::NONE) { SHOW_WARN(error); }                                             // root finder encountered an error
             else if (it >= maxit) { SHOW_WARN(ERROR::TOO_MANY_RLOF_ITERATIONS); }                       // too many root finder iterations

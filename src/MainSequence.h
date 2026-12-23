@@ -19,6 +19,8 @@ public:
     MainSequence(const BaseStar& p_BaseStar) : BaseStar(p_BaseStar) {}
 
     MT_CASE DetermineMassTransferTypeAsDonor() const                                        { return MT_CASE::A; }                                                  // Always case A
+
+    void    StartRadiusRelaxation();                                                                                                                                // used when --donor-radius-relaxation is enabled
     
     const std::tuple <DBL_VECTOR, DBL_VECTOR, DBL_VECTOR> SHIKAUCHI_COEFFICIENTS = InterpolateShikauchiCoefficients(m_Metallicity);                                 // Interpolate Shikauchi coefficients for the given metallicity
 
@@ -39,6 +41,8 @@ protected:
 
     double          CalculateDeltaL(const double p_Mass) const;
     double          CalculateDeltaR(const double p_Mass) const;
+
+    static double   CalculateEntropyExcessRelaxed(const double p_Mass, const double p_EntropyExcess, const double p_Dt);
 
     double          CalculateEta(const double p_Mass) const;
 
@@ -83,13 +87,15 @@ protected:
 
     double          CalculateRadialExtentConvectiveEnvelope() const;
 
-    double          CalculateRadiusOnMassChange(double p_dM)                                { return CalculateRadiusOnPhase(m_Mass + p_dM, m_Tau, CalculateRadiusAtZAMS(m_Mass + p_dM)); }
+    double          CalculateRadiusOnMassChange(double p_dM)                                { return RadiusRelaxationActive() ? CalculateRadiusFromEntropy(m_Mass + p_dM) : CalculateRadiusOnPhase(m_Mass + p_dM, m_Tau, CalculateRadiusAtZAMS(m_Mass + p_dM)); }
     
     double          CalculateRadiusOnPhase(const double p_Mass, const double p_Tau, const double p_RZAMS) const;
 
     double          CalculateRadiusAtPhaseEnd(const double p_Mass, const double p_RZAMS) const;
     double          CalculateRadiusAtPhaseEnd() const                                       { return CalculateRadiusAtPhaseEnd(m_Mass, m_RZAMS); }                  // Use class member variables
-    double          CalculateRadiusOnPhase() const                                          { return CalculateRadiusOnPhase(m_Mass, m_Tau, m_RZAMS0); }             // Use class member variables
+    double          CalculateRadiusOnPhase() const                                          { return RadiusRelaxationActive() ? CalculateRadiusFromEntropy(m_Mass) : CalculateRadiusOnPhase(m_Mass, m_Tau, m_RZAMS0); }   // Use class member variables
+    double          CalculateRadiusFromEntropy(const double p_Mass) const;
+    double          CalculateRadiusEquilibriumLowMass(const double p_Mass) const;
     double          CalculateRadiusOnPhase(const double p_Mass, const double p_Luminosity) const { return Radius(); }                                               // Not a meaningful function for MS stars
     double          CalculateRadiusTransitionToHG(const double p_Mass, const double p_Tau, const double p_RZAMS) const;
      
@@ -99,8 +105,10 @@ protected:
     void            CalculateTimescales(const double p_Mass, DBL_VECTOR &p_Timescales);
     void            CalculateTimescales()                                                   { CalculateTimescales(m_Mass0, m_Timescales); }                         // Use class member variables
 
-    double          CalculateZetaConstantsByEnvelope(ZETA_PRESCRIPTION p_ZetaPrescription)  { return OPTIONS->ZetaMainSequence(); }
+    // with --donor-radius-relaxation enabled, MS stars up to RELAXATION_MAXIMUM_MASS (current mass) take zeta_ad of Ge et al. 2024 instead of --zeta-main-sequence
+    double          CalculateZetaConstantsByEnvelope(ZETA_PRESCRIPTION p_ZetaPrescription)  { return OPTIONS->DonorRadiusRelaxation() && utils::Compare(m_Mass, RELAXATION_MAXIMUM_MASS) <= 0 ? CalculateZetaAdiabaticLowMassMS(m_Mass) : OPTIONS->ZetaMainSequence(); }
 
+    static double   CalculateZetaAdiabaticLowMassMS(const double p_Mass, const bool p_Integral = false);
     double          CalculateZetaEquilibrium();
     double          ChooseTimestep(const double p_Time) const;
 

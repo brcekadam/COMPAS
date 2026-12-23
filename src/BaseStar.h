@@ -145,6 +145,8 @@ public:
     double              PulsarBirthPeriod() const                                       { return m_PulsarDetails.birthPeriod; }
     double              PulsarBirthSpinDownRate() const                                 { return m_PulsarDetails.birthSpinDownRate; }
     double              Radius() const                                                  { return m_Radius; }
+    bool                RadiusRelaxationActive() const                                  { return m_RadiusRelaxation && IsOneOf(MAIN_SEQUENCE); }
+    virtual void        StartRadiusRelaxation()                                         { }                                                        // NO-OP (MS stars override)
     double              RadiusPrev() const                                              { return m_RadiusPrev; }
     unsigned long int   RandomSeed() const                                              { return m_RandomSeed; }
     double              RZAMS() const                                                   { return m_RZAMS; }
@@ -463,6 +465,12 @@ protected:
     double                  m_Temperature;                              // Current temperature (Tsol)
     double                  m_Time;                                     // Current physical time the star has been evolved (Myr)
     double                  m_TotalMassLossRate;                        // Current mass loss/gain rate from mass transfer or winds (Msol per yr)
+
+    // Variables needed when --donor-radius-relaxation is enabled
+    bool                    m_RadiusRelaxation   = false;               // True once the donor relaxes
+    double                  m_DonorEntropy       = 0.0;                 // Entropy S = ln(R / Rsol) - F(M) of a relaxing donor (dimensionless)
+    double                  m_RelaxationTime     = 0.0;                 // Time the radius was last relaxed to (Myr)
+    bool                    m_RadiativeCoreKept  = false;               // Donor began relaxing at or above MAGNETIC_BRAKING_MASS_MIN
 
     // Previous timestep variables
     double                  m_DtPrev;                                   // Previous timestep
